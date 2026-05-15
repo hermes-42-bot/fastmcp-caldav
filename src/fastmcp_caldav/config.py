@@ -108,3 +108,38 @@ class EventInfo(BaseModel):
     description: str | None = Field(default=None, description="Event description")
     location: str | None = Field(default=None, description="Event location")
     uid: str | None = Field(default=None, description="Event unique identifier")
+
+
+class AddEventInput(BaseModel):
+    """Input schema for the add_event tool."""
+
+    calendar: str = Field(description="Short name of the target calendar (must be rw)")
+    summary: str = Field(description="Event title / summary")
+    start: str = Field(
+        description="Event start as ISO date/time (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)"
+    )
+    end: str = Field(
+        description="Event end as ISO date/time (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)"
+    )
+    description: str | None = Field(default=None, description="Event description")
+    location: str | None = Field(default=None, description="Event location")
+
+    @field_validator("start", "end")
+    @classmethod
+    def _check_iso_datetime(cls, v: str) -> str:
+        """Validate that the string is a parseable ISO date or datetime."""
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                datetime.strptime(v, fmt)
+                return v
+            except ValueError:
+                continue
+        raise ValueError(f"expected YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, got {v!r}")
+
+
+class AddEventResult(BaseModel):
+    """Output schema for the add_event tool."""
+
+    success: bool = Field(description="Whether the event was created successfully")
+    message: str = Field(description="Human-readable status message")
+    uid: str | None = Field(default=None, description="UID of the created event")

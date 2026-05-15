@@ -1,27 +1,45 @@
 # FastMCP CalDAV Server
 
-A [FastMCP](https://github.com/jlowin/fastmcp) server that exposes tools to query multiple remote CalDAV calendars. Configuration is entirely environment-driven so no config files are required.
+A [FastMCP](https://github.com/jlowin/fastmcp) server that exposes tools to query and manage multiple remote CalDAV calendars. Configuration is entirely environment-driven so no config files are required.
 
 ## Features
 
 - **Multi-account**: Supports any number of CalDAV accounts via numbered environment variables.
 - **Secure config**: Credentials are parsed once at startup and never exposed through MCP tools.
 - **Pydantic validation**: All inputs and outputs are strongly typed with Pydantic models.
-- **Two MCP tools**:
+- **Three MCP tools**:
   - `list_calendars` — returns configured calendars (name, description, access level).
   - `get_events` — retrieves and aggregates events across all accounts for a given date range.
+  - `add_event` — creates a new event on a specific writable calendar.
 
 ## Installation
 
 Requires **uv**.
 
+### Clone and run locally
+
 ```bash
+git clone https://github.com/hermes-42-bot/fastmcp-caldav.git
+cd fastmcp-caldav
 uv sync
+```
+
+### Run without cloning (uvx)
+
+`uvx` can execute the package directly from the repository (uses the bundled `uv.lock`):
+
+```bash
+# From the git repository
+uvx --from git+https://github.com/hermes-42-bot/fastmcp-caldav fastmcp-caldav
+
+# Or install as a uv tool
+uv tool install git+https://github.com/hermes-42-bot/fastmcp-caldav
+fastmcp-caldav
 ```
 
 ## Configuration
 
-Set one or more numbered environment variables:
+Set one or more numbered environment variables before starting the server:
 
 ```bash
 export CALDAV_ACCOUNT_1="Work|rw|https://cal.example.com/dav/user/|alice|secret|My Work Calendar"
@@ -89,12 +107,30 @@ Retrieves events from all configured accounts within a date range.
 - `location` — event location (optional)
 - `uid` — unique identifier (optional)
 
+### `add_event`
+
+Creates a new event on a writable calendar. The target calendar must have `rw` access.
+
+**Input:**
+- `calendar` — short name of the target calendar
+- `summary` — event title
+- `start` — start date/time (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS`)
+- `end` — end date/time (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS`)
+- `description` — event description (optional)
+- `location` — event location (optional)
+
+**Output fields:**
+- `success` — boolean indicating whether creation succeeded
+- `message` — human-readable status or error message
+- `uid` — UID of the created event on success (optional)
+
 ## Project layout
 
 ```
 fastmcp-caldav/
 ├── pyproject.toml
 ├── README.md
+├── uv.lock                 # fully pinned lock file (included)
 └── src/
     └── fastmcp_caldav/
         ├── __init__.py

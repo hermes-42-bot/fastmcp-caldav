@@ -7,6 +7,8 @@ import caldav
 from fastmcp import FastMCP
 
 from fastmcp_caldav.config import (
+    AddEventInput,
+    AddEventResult,
     AppConfig,
     CalendarInfo,
     EventInfo,
@@ -29,6 +31,14 @@ def _iso_format(dt: datetime | date | None) -> str | None:
     return dt.isoformat()
 
 
+def _parse_start_end(value: str) -> datetime | date:
+    """Parse an ISO string to datetime or date."""
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+
+
 @mcp.tool()
 def list_calendars() -> list[CalendarInfo]:
     """List all configured calendars without exposing credentials.
@@ -44,6 +54,95 @@ def list_calendars() -> list[CalendarInfo]:
         )
         for acc in _config.accounts
     ]
+
+
+@mcp.tool()
+def add_event(params: AddEventInput) -> AddEventResult:
+    """Create a new event on a specific writable CalDAV calendar.
+
+    The target calendar must be configured with ``rw`` access level.
+    The event is created on the first discovered calendar for the
+    matching account.
+
+    Args:
+        params: Pydantic model containing ``calendar``, ``summary``,
+            ``start``, ``end``, plus optional ``description`` and ``location``.
+            ``start`` and ``end`` accept ``YYYY-MM-DD`` (all-day) or
+            ``YYYY-MM-DDTHH:MM:SS`` (timed).
+
+    Returns:
+        An ``AddEventResult`` with ``success``, ``message``, and ``uid``.
+    """
+    # Locate the account by short name
+    account = next((a for a in _config.accounts if a.short_name == params.calendar), None)
+    if account is None:
+        return AddEventResult(
+            success=False,
+            message=f"Calendar '{params.calendar}' not found in configuration",
+        )
+
+    if account.access_level != "rw":
+        return AddEventResult(
+            success=False,
+            message=f"Calendar '{params.calendar}' is read-only",
+        )
+
+    # Parse timestamps
+    try:
+        dtstart = _parse_start_end(params.start)
+        dtend = _parse_start_end(params.end)
+    except ValueError as exc:
+        return AddEventResult(success=False, message=f"Invalid date format: {exc}")
+
+    try:
+        client = caldav.DAVClient(
+            url=account.url,
+            username=account.username,
+            password=account.password,
+        )
+
+        # Discover calendars via the principal
+        principal = client.principal()
+        calendars = principal.calendars()
+
+        # Fallback: treat the configured URL as a direct calendar path
+        if not calendars:
+            try:
+                calendars = [caldav.Calendar(client=client, url=account.url)]
+            except Exception:
+                pass
+
+        if not calendars:
+            return AddEventResult(
+                success=False,
+                message=f"No calendars found for account '{params.calendar}'",
+            )
+
+        calendar = calendars[0]
+
+        kwargs: dict[str, Any] = {
+            "dtstart": dtstart,
+            "dtend": dtend,
+            "summary": params.summary,
+        }
+        if params.description:
+            kwargs["description"] = params.description
+        if params.location:
+            kwargs["location"] = params.location
+
+        event = calendar.add_event(**kwargs)
+        uid = event.id
+        return AddEventResult(
+            success=True,
+            message="Event created successfully",
+            uid=uid,
+        )
+
+    except Exception as e:
+        return AddEventResult(
+            success=False,
+            message=f"Failed to create event on '{params.calendar}': {e}",
+        )
 
 
 @mcp.tool()
